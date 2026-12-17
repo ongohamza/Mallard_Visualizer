@@ -101,10 +101,26 @@ static void on_process(void *userdata) {
     if ((b = pw_stream_dequeue_buffer(data->stream)) != nullptr) {
         struct spa_buffer *buf = b->buffer;
         if (buf->datas[0].data) {
-            size_t n_bytes = buf->datas[0].chunk->size;
-            if (n_bytes >= sizeof(int16_t) * TOTAL_SAMPLES) {
-                audioBuffer.write(static_cast<int16_t*>(buf->datas[0].data));
-                if(!audio_stream_active) audio_stream_active = true;
+            // PipeWire delivers an arbitrary number of frames per process call
+            // (it tracks the sink's quantum, often < a full display window).
+            // Accumulate partial buffers and emit one complete interleaved window
+            // once BUFFER_FRAMES stereo frames are gathered.
+            const int16_t* src = static_cast<const int16_t*>(buf->datas[0].data);
+            size_t avail = buf->datas[0].chunk->size / sizeof(int16_t); // int16 samples (interleaved)
+            size_t need = static_cast<size_t>(TOTAL_SAMPLES);           // int16 samples per window
+            static int16_t stage[TOTAL_SAMPLES];
+            static size_t have = 0;
+            size_t i = 0;
+            while (i < avail) {
+                size_t take = std::min(need - have, avail - i);
+                std::copy(src + i, src + i + take, stage + have);
+                have += take;
+                i += take;
+                if (have >= need) {
+                    audioBuffer.write(stage);
+                    if (!audio_stream_active) audio_stream_active = true;
+                    have = 0;
+                }
             }
         }
         pw_stream_queue_buffer(data->stream, b);
