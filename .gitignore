@@ -1,0 +1,8 @@
+# Build artifacts
+*.o
+
+# Compiled binary
+visualizer
+
+# Local logs
+valgrind.log
